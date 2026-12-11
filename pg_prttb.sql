@@ -34,7 +34,6 @@ CREATE TABLE prttb.log_partition_management (
 );
 
 
-
 -- ==============================================================================
 -- FUNCTION: prttb.fn_maintenance_partitions
 -- DESCRIPTION: Autonomous engine for HOURLY/DAILY/MONTHLY partition creation and purging.
@@ -70,17 +69,17 @@ BEGIN
             IF rec.part_interval = 'MONTHLY' THEN
                 v_start_time := DATE_TRUNC('month', CURRENT_TIMESTAMP + (v_loop_idx || ' month')::INTERVAL);
                 v_end_time   := v_start_time + INTERVAL '1 month';
-                v_part_name  := format('%s_%s', rec.target_table, to_char(v_start_time, 'YYYY_MM'));
+                v_part_name  := format('%s_%s_%s', rec.target_schema, rec.target_table, to_char(v_start_time, 'YYYY_MM'));
                 
             ELSIF rec.part_interval = 'DAILY' THEN
                 v_start_time := DATE_TRUNC('day', CURRENT_TIMESTAMP + (v_loop_idx || ' day')::INTERVAL);
                 v_end_time   := v_start_time + INTERVAL '1 day';
-                v_part_name  := format('%s_%s', rec.target_table, to_char(v_start_time, 'YYYY_MM_DD'));
+                v_part_name  := format('%s_%s_%s', rec.target_schema, rec.target_table, to_char(v_start_time, 'YYYY_MM_DD'));
                 
             ELSIF rec.part_interval = 'HOURLY' THEN
                 v_start_time := DATE_TRUNC('hour', CURRENT_TIMESTAMP + (v_loop_idx || ' hour')::INTERVAL);
                 v_end_time   := v_start_time + INTERVAL '1 hour';
-                v_part_name  := format('%s_%s', rec.target_table, to_char(v_start_time, 'YYYY_MM_DD_HH24'));
+                v_part_name  := format('%s_%s_%s', rec.target_schema, rec.target_table, to_char(v_start_time, 'YYYY_MM_DD_HH24'));
             END IF;
 
             -- Check if partition already exists in the catalog
@@ -163,8 +162,6 @@ END;
 $$;
 
 REVOKE EXECUTE ON FUNCTION prttb.fn_maintenance_partitions(BOOLEAN) FROM public;
-
-
 
 -- ==============================================================================
 -- FUNCTION: prttb.fn_register_partition_policy
