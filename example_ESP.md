@@ -72,6 +72,12 @@ SELECT prttb.fn_register_partition_policy(
 
 ```
 
+### Ejecuta para que se creen las tablas hijas 
+```
+-- Trigger the autonomous maintenance engine (Verbose ON for the lab)
+SELECT prttb.fn_maintenance_partitions( p_verbose := TRUE );
+```
+
 ### Revision de particiones creadas
 ```
 SELECT
@@ -93,14 +99,21 @@ ORDER BY parent_schema, parent_table, child_schema, child_table;
 
 **Salida Esperada:**
 ```
-+---------+---------------+------------------+--------------+--------------------------------+
-| db_name | parent_schema |   parent_table   | child_schema |          child_table           |
-+---------+---------------+------------------+--------------+--------------------------------+
-| test    | app_data      | audit_monthly    | prttb        | audit_monthly_2025_12          |
-| test    | app_data      | sales_daily      | prttb        | sales_daily_2026_05_01         |
-| test    | app_data      | telemetry_hourly | prttb        | telemetry_hourly_2026_07_11_08 |
-+---------+---------------+------------------+--------------+--------------------------------+
-(3 rows)
++---------+---------------+------------------+--------------+-----------------------------------------+
+| db_name | parent_schema |   parent_table   | child_schema |               child_table               |
++---------+---------------+------------------+--------------+-----------------------------------------+
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2026_12          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2027_01          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2027_02          |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_11         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_12         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_13         |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_11 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_12 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_13 |
++---------+---------------+------------------+--------------+-----------------------------------------+
+(9 rows)
+
 ```
 
 ---
@@ -111,18 +124,62 @@ Para poner a prueba el destructor forense de nuestro motor, vamos a crear manual
 
 ```sql
 -- 1. Create an expired HOURLY partition (From 08:00 AM today, retention is only 2 hours)
-CREATE TABLE prttb.telemetry_hourly_2026_07_11_08 PARTITION OF app_data.telemetry_hourly 
+CREATE TABLE prttb.app_data_telemetry_hourly_2026_07_11_08 PARTITION OF app_data.telemetry_hourly 
 FOR VALUES FROM ('2026-07-11 08:00:00') TO ('2026-07-11 09:00:00');
 
 -- 2. Create an expired DAILY partition (From May 2026, retention is 30 days)
-CREATE TABLE prttb.sales_daily_2026_05_01 PARTITION OF app_data.sales_daily 
+CREATE TABLE prttb.app_data_sales_daily_2026_05_01 PARTITION OF app_data.sales_daily 
 FOR VALUES FROM ('2026-05-01') TO ('2026-05-02');
 
 -- 3. Create an expired MONTHLY partition (From December 2025, retention is 6 months)
-CREATE TABLE prttb.audit_monthly_2025_12 PARTITION OF app_data.audit_monthly 
+CREATE TABLE prttb.app_data_audit_monthly_2025_12 PARTITION OF app_data.audit_monthly 
 FOR VALUES FROM ('2025-12-01') TO ('2026-01-01');
 
+-- Boramos una particion solo como ejemplo :
+drop table prttb.app_data_audit_monthly_2027_02;
+
 ```
+
+
+### Revision de particiones creadas
+```
+SELECT
+    current_database() AS db_name,
+    npar.nspname AS parent_schema,
+    cpar.relname AS parent_table,
+    nrel.nspname AS child_schema,
+    crel.relname AS child_table
+FROM pg_class       AS cpar
+JOIN pg_namespace   AS npar ON npar.oid = cpar.relnamespace
+LEFT JOIN pg_inherits AS i  ON i.inhparent = cpar.oid
+LEFT JOIN pg_class     AS crel ON crel.oid = i.inhrelid and  crel.relkind = 'r'
+LEFT JOIN pg_namespace AS nrel ON nrel.oid = crel.relnamespace
+WHERE cpar.relkind = 'p'  -- solo tablas "padre" particionadas
+and pg_catalog.set_config('client_encoding', current_setting('server_encoding'), true) is not null 
+ORDER BY parent_schema, parent_table, child_schema, child_table;
+```
+
+**Salida**
+```
++---------+---------------+------------------+--------------+-----------------------------------------+
+| db_name | parent_schema |   parent_table   | child_schema |               child_table               |
++---------+---------------+------------------+--------------+-----------------------------------------+
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2025_12          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2026_12          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2027_01          |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_05_01         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_11         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_12         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_13         |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_07_11_08 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_11 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_12 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_13 |
++---------+---------------+------------------+--------------+-----------------------------------------+
+(11 rows)
+
+```
+
 
 ---
 
@@ -133,33 +190,66 @@ Ejecutamos el motor. Estamos a 11 de Julio de 2026 a las 13:00 Hrs. El motor deb
 ```sql
 -- Trigger the autonomous maintenance engine (Verbose ON for the lab)
 SELECT prttb.fn_maintenance_partitions( p_verbose := TRUE );
-
 ```
+
 
 **Salida Esperada (Notice Logs):**
 
 ```text
 NOTICE:  Starting Partition Maintenance Protocol...
-
--- CREACIÓN DEL FUTURO (HOURLY, DAILY, MONTHLY)
-NOTICE:  [CREATED] Partition: prttb.telemetry_hourly_2026_07_11_13
-NOTICE:  [CREATED] Partition: prttb.telemetry_hourly_2026_07_11_14
-NOTICE:  [CREATED] Partition: prttb.telemetry_hourly_2026_07_11_15
-NOTICE:  [CREATED] Partition: prttb.sales_daily_2026_07_11
-NOTICE:  [CREATED] Partition: prttb.sales_daily_2026_07_12
-NOTICE:  [CREATED] Partition: prttb.sales_daily_2026_07_13
-NOTICE:  [CREATED] Partition: prttb.audit_monthly_2026_07
-NOTICE:  [CREATED] Partition: prttb.audit_monthly_2026_08
-NOTICE:  [CREATED] Partition: prttb.audit_monthly_2026_09
-
--- PURGA DEL PASADO (La Trampa ha sido limpiada)
-NOTICE:  [DROPPED] Expired Partition: prttb.telemetry_hourly_2026_07_11_08
-NOTICE:  [DROPPED] Expired Partition: prttb.sales_daily_2026_05_01
-NOTICE:  [DROPPED] Expired Partition: prttb.audit_monthly_2025_12
-
+NOTICE:  [CREATED] Partition: prttb.app_data_audit_monthly_2027_02
+NOTICE:  [DROPPED] Expired Partition: prttb.app_data_telemetry_hourly_2026_07_11_08
+NOTICE:  [DROPPED] Expired Partition: prttb.app_data_sales_daily_2026_05_01
+NOTICE:  [DROPPED] Expired Partition: prttb.app_data_audit_monthly_2025_12
 NOTICE:  Partition Maintenance Protocol Completed.
++---------------------------+
+| fn_maintenance_partitions |
++---------------------------+
+|                           |
++---------------------------+
+(1 row)
 
 ```
+
+
+### Revision de particiones 
+```
+SELECT
+    current_database() AS db_name,
+    npar.nspname AS parent_schema,
+    cpar.relname AS parent_table,
+    nrel.nspname AS child_schema,
+    crel.relname AS child_table
+FROM pg_class       AS cpar
+JOIN pg_namespace   AS npar ON npar.oid = cpar.relnamespace
+LEFT JOIN pg_inherits AS i  ON i.inhparent = cpar.oid
+LEFT JOIN pg_class     AS crel ON crel.oid = i.inhrelid and  crel.relkind = 'r'
+LEFT JOIN pg_namespace AS nrel ON nrel.oid = crel.relnamespace
+WHERE cpar.relkind = 'p'  -- solo tablas "padre" particionadas
+and pg_catalog.set_config('client_encoding', current_setting('server_encoding'), true) is not null 
+ORDER BY parent_schema, parent_table, child_schema, child_table;
+```
+
+**Salida**
+```
++---------+---------------+------------------+--------------+-----------------------------------------+
+| db_name | parent_schema |   parent_table   | child_schema |               child_table               |
++---------+---------------+------------------+--------------+-----------------------------------------+
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2026_12          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2027_01          |
+| jose    | app_data      | audit_monthly    | prttb        | app_data_audit_monthly_2027_02          |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_11         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_12         |
+| jose    | app_data      | sales_daily      | prttb        | app_data_sales_daily_2026_12_13         |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_11 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_12 |
+| jose    | app_data      | telemetry_hourly | prttb        | app_data_telemetry_hourly_2026_12_11_13 |
++---------+---------------+------------------+--------------+-----------------------------------------+
+(9 rows)
+
+
+```
+
 
 ---
 
